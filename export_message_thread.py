@@ -32,6 +32,8 @@ from pathlib import Path
 
 LIVE_DB = Path.home() / "Library" / "Messages" / "chat.db"
 APPLE_UNIX_EPOCH_DIFF = 978307200
+# macOS puts this placeholder where an attachment sat in the message text
+ATTACHMENT_PLACEHOLDER = "\ufffc"
 
 
 def copy_database(source: Path, workdir: Path) -> Path:
@@ -90,7 +92,9 @@ def fetch_messages(cur, identifier: str):
         JOIN chat_message_join cmj ON m.rowid = cmj.message_id
         JOIN chat c ON cmj.chat_id = c.rowid
         LEFT JOIN handle h ON m.handle_id = h.rowid
-        WHERE c.chat_identifier = ? OR h.id = ?
+        WHERE (c.chat_identifier = ? OR h.id = ?)
+          -- 0 is a real message; other values are tapbacks and stickers
+          AND COALESCE(m.associated_message_type, 0) = 0
         ORDER BY m.date ASC
         """,
         (identifier, identifier),
@@ -100,9 +104,10 @@ def fetch_messages(cur, identifier: str):
     for raw_date, is_from_me, text, attributed_body in cur:
         timestamp = to_datetime(raw_date)
         body = text or decode_attributed_body(attributed_body)
+        body = body.replace(ATTACHMENT_PLACEHOLDER, " ")
         if not timestamp or not body.strip():
             continue
-        messages.append((timestamp, bool(is_from_me), body))
+        messages.append((timestamp, bool(is_from_me), body.strip()))
     return messages
 
 

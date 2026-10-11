@@ -8,17 +8,33 @@ Reuses the timestamp + attributedBody decoding from export_message_thread.py.
 """
 
 import argparse
+import shutil
 import sqlite3
+import sys
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
-CHAT_DB_PATH = Path("chat.db")
+LIVE_DB = Path.home() / "Library" / "Messages" / "chat.db"
 APPLE_UNIX_EPOCH_DIFF = 978307200
+# macOS puts this placeholder where an attachment sat in the message text
+ATTACHMENT_PLACEHOLDER = "\ufffc"
 
 # optional: map a handle to a display name, e.g. {"+1XXXXXXXXXX": "ALEX"}
 # unmapped handles are written as the raw phone number or email
 HANDLE_LABELS = {}
 USER_LABEL = "ME"
+
+
+def copy_database(source: Path, workdir: Path) -> Path:
+    """Copy the database aside so Messages can keep writing to the original."""
+    target = workdir / "chat.db"
+    shutil.copy2(source, target)
+    for suffix in ("-wal", "-shm"):
+        sidecar = source.with_name(source.name + suffix)
+        if sidecar.exists():
+            shutil.copy2(sidecar, target.with_name(target.name + suffix))
+    return target
 
 
 def apple_timestamp_to_datetime(rawtime):
@@ -93,12 +109,15 @@ def fetch_messages(chat_db_path: Path, since: datetime, chat_identifier: str | N
         JOIN chat c ON cmj.chat_id = c.rowid
         LEFT JOIN handle h ON m.handle_id = h.rowid
         WHERE m.date >= ?
+          -- 0 is a real message; other values are tapbacks and stickers
+          AND COALESCE(m.associated_message_type, 0) = 0
     """
     params = [datetime_to_apple_timestamp(since)]
 
     if chat_identifier:
-        sql += " AND c.chat_identifier = ?"
-        params.append(chat_identifier)
+        # accept whatever the all-chats export shows: group name, chat id, or handle
+        sql += " AND (c.chat_identifier = ? OR c.display_name = ? OR h.id = ?)"
+        params.extend([chat_identifier] * 3)
 
     sql += " ORDER BY m.date ASC"
     cur.execute(sql, params)
@@ -107,6 +126,10 @@ def fetch_messages(chat_db_path: Path, since: datetime, chat_identifier: str | N
     for raw_date, is_from_me, handle_id, chat_id, display_name, text, attributed_body in cur:
         if not text:
             text = decode_attributed_body(attributed_body)
+
+        text = (text or "").replace(ATTACHMENT_PLACEHOLDER, " ").strip()
+        if not text:
+            continue
 
         if is_from_me:
             sender_label = USER_LABEL
@@ -146,17 +169,26 @@ def main():
     parser.add_argument("--since", required=True, help="cutoff date, YYYY-MM-DD (local time, inclusive)")
     parser.add_argument("--chat", default=None, help="limit to one chat_identifier (phone/email/group id)")
     parser.add_argument("--out", default=None, help="output path (default messages_since_<date>.txt)")
-    parser.add_argument("--db", default=str(CHAT_DB_PATH), help="path to chat.db")
+    parser.add_argument("--db", default=str(LIVE_DB), help="path to a chat.db")
     args = parser.parse_args()
 
     since = datetime.strptime(args.since, "%Y-%m-%d").astimezone()
     db_path = Path(args.db)
     if not db_path.exists():
-        raise FileNotFoundError(f"not found at {db_path}")
+        sys.exit(f"No database at {db_path}")
 
     out_path = Path(args.out) if args.out else Path(f"messages_since_{args.since}.txt")
 
-    messages = fetch_messages(db_path, since, args.chat)
+    with tempfile.TemporaryDirectory() as workdir:
+        try:
+            snapshot = copy_database(db_path, Path(workdir))
+        except PermissionError:
+            sys.exit(
+                f"Cannot read {db_path}. Grant your terminal Full Disk Access, "
+                "then quit and reopen it."
+            )
+        messages = fetch_messages(snapshot, since, args.chat)
+
     total = len(messages)
     print(f"Fetched {total} messages on/after {since:%Y-%m-%d} from {db_path}")
 
