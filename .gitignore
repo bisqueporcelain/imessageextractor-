@@ -23,6 +23,7 @@ data/
 
 # Keep these
 !requirements.txt
+!README.md
 !.gitignore
 
 # Python
@@ -38,3 +39,6 @@ __pycache__/
 .idea/
 .vscode/
 *.swp
+
+# Build output
+*.zip
