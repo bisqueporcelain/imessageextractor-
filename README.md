@@ -72,12 +72,7 @@ the file.
 
 ## Notes
 
-Text and reactions only — no photos. A reaction gets its own line, like
-`[OTHER][01-28-2026 18:05:09]: Loved “running 10 min late”`. Changed and
-removed reactions are kept too, in the order they happened. One-on-one threads for the first script; use the second one
-for group chats.
-
-Exports are full transcripts. Write them somewhere private:
+Text and reaction data only.
 
 ```
 python3 export_message_thread.py "+15551234567" --out ~/Documents/private/alex.txt
