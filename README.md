@@ -15,8 +15,15 @@ Check Python is there:
 python3 --version
 ```
 
-A version number means you're set. If macOS offers to install developer tools
-instead, click Install, wait, and run it again.
+A version number means you're set. If it says `command not found`, install
+Apple's developer tools once:
+
+```
+xcode-select --install
+```
+
+Click Install in the dialog, agree, and wait — it's about a 1 GB download. Then
+check the version again.
 
 ## Let it read your messages
 
