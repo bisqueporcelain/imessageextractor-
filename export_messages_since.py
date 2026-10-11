@@ -89,6 +89,52 @@ def decode_attributed_body(blob):
     return chunk[start:start + length].decode("utf-8", errors="replace")
 
 
+def message_text(text, attributed_body):
+    body = text or decode_attributed_body(attributed_body)
+    return body.replace(ATTACHMENT_PLACEHOLDER, " ").strip()
+
+
+# associated_message_type for tapbacks: 2000-2007 add one, 3000-3007 remove it
+REACTIONS = {
+    2000: "Loved",
+    2001: "Liked",
+    2002: "Disliked",
+    2003: "Laughed at",
+    2004: "Emphasized",
+    2005: "Questioned",
+}
+REMOVED_REACTIONS = {
+    3000: "a heart",
+    3001: "a like",
+    3002: "a dislike",
+    3003: "a laugh",
+    3004: "an emphasis",
+    3005: "a question mark",
+    3006: "an emoji reaction",
+    3007: "a sticker",
+}
+
+
+def describe_reaction(kind, reaction_text, original_found, original_text):
+    """Turn a tapback row into a line like: Loved “see you there”."""
+    if not original_found:
+        target = "a message"
+    elif original_text:
+        target = "“" + original_text + "”"
+    else:
+        target = "an attachment"
+
+    if kind >= 3000:
+        return f"Removed {REMOVED_REACTIONS.get(kind, 'a reaction')} from {target}"
+    if kind == 2006 and reaction_text.startswith("Reacted ") and " to " in reaction_text:
+        # custom emoji tapbacks store the emoji in the text: Reacted 🔥 to “...”
+        emoji = reaction_text[len("Reacted "):reaction_text.index(" to ")]
+        return f"Reacted {emoji} to {target}"
+    if kind == 2007:
+        return f"Reacted with a sticker to {target}"
+    return f"{REACTIONS.get(kind, 'Reacted to')} {target}"
+
+
 def fetch_messages(chat_db_path: Path, since: datetime, chat_identifier: str | None):
     """
     Pull every message at or after `since`, optionally limited to one chat thread.
@@ -105,14 +151,23 @@ def fetch_messages(chat_db_path: Path, since: datetime, chat_identifier: str | N
             c.chat_identifier,
             COALESCE(c.display_name, '') AS display_name,
             m.text,
-            m.attributedBody
+            m.attributedBody,
+            COALESCE(m.associated_message_type, 0), m.associated_message_guid,
+            o.guid, o.text, o.attributedBody
         FROM message m
         JOIN chat_message_join cmj ON m.rowid = cmj.message_id
         JOIN chat c ON cmj.chat_id = c.rowid
         LEFT JOIN handle h ON m.handle_id = h.rowid
+        -- a tapback points at its message as "p:0/<guid>" or "bp:<guid>"
+        LEFT JOIN message o ON o.guid = SUBSTR(
+            m.associated_message_guid,
+            MAX(INSTR(m.associated_message_guid, '/'), INSTR(m.associated_message_guid, ':')) + 1
+        )
         WHERE m.date >= ?
-          -- 0 is a real message; other values are tapbacks and stickers
-          AND COALESCE(m.associated_message_type, 0) = 0
+          -- 0 is a real message; 2000-2007 and 3000-3007 are tapbacks
+          AND (COALESCE(m.associated_message_type, 0) = 0
+               OR m.associated_message_type BETWEEN 2000 AND 2007
+               OR m.associated_message_type BETWEEN 3000 AND 3007)
     """
     params = [datetime_to_apple_timestamp(since)]
 
@@ -121,15 +176,18 @@ def fetch_messages(chat_db_path: Path, since: datetime, chat_identifier: str | N
         sql += " AND (c.chat_identifier = ? OR c.display_name = ? OR h.id = ?)"
         params.extend([chat_identifier] * 3)
 
-    sql += " ORDER BY m.date ASC"
+    sql += " ORDER BY m.date ASC, m.rowid ASC"
     cur.execute(sql, params)
 
     messages = []
-    for raw_date, is_from_me, handle_id, chat_id, display_name, text, attributed_body in cur:
-        if not text:
-            text = decode_attributed_body(attributed_body)
+    for (raw_date, is_from_me, handle_id, chat_id, display_name, text, attributed_body,
+         kind, target, original_guid, original_text, original_body) in cur:
+        text = message_text(text, attributed_body)
 
-        text = (text or "").replace(ATTACHMENT_PLACEHOLDER, " ").strip()
+        if kind:
+            original = message_text(original_text, original_body)
+            text = describe_reaction(kind, text, original_guid is not None, original)
+
         if not text:
             continue
 

@@ -7,32 +7,34 @@ editor, no installing anything.
 
 1. Unzip this folder, wherever you like.
 2. Press Cmd+Space, type `Terminal`, hit Return.
-3. Type `cd ` (with the space), drag the folder onto the Terminal window, hit Return.
+3. Type `cd ` (with the space), drag the folder onto the Terminal window to copy the file path.
+4. hit Return
 
 Check Python is there:
 
 ```
 python3 --version
 ```
+Should say the version installed on device.
+However, if it says `command not found`, install
 
-A version number means you're set. If it says `command not found`, install
-Apple's developer tools once:
+Apple's developer tools:
 
 ```
 xcode-select --install
 ```
 
 Click Install in the dialog, agree, and wait a few minutes. Then check the
-version again.
+version again (trust, it won't take hours).
 
-This takes about 2.4 GB, because Python comes bundled in Apple's developer
-tools. Short on space? Install Python on its own from python.org instead — a
-much smaller download, and it works the same here.
+(This takes about 2.4 GB)
 
 ## Let it read your messages
 
 1. Open System Settings > Privacy & Security > Full Disk Access.
-2. Add your terminal app and switch it on.
+2. Type you passcode.
+3. Go to Applications.
+4. Find the terminal app and select it.
 3. Quit the terminal and reopen it.
 
 ## Export one person
@@ -41,11 +43,11 @@ much smaller download, and it works the same here.
 python3 export_message_thread.py "+15551234567"
 ```
 
-Use their phone number as `+1XXXXXXXXXX`, or the email they text from. Not sure
-which? Guess — the script lists the close matches so you can rerun with the
+Use their phone number as `+1XXXXXXXXXX`, or the email they text from. If unsure,
+I built the script so that it lists the closest matches so you can rerun with the
 right one.
 
-You get `messages.txt`:
+You will get `messages.txt`:
 
 ```
 [ME][01-28-2026 18:04:22]: running 10 min late
@@ -70,8 +72,9 @@ the file.
 
 ## Notes
 
-Text only — no photos or reactions, so expect fewer lines than the conversation
-looks like it has. One-on-one threads for the first script; use the second one
+Text and reactions only — no photos. A reaction gets its own line, like
+`[OTHER][01-28-2026 18:05:09]: Loved “running 10 min late”`. Changed and
+removed reactions are kept too, in the order they happened. One-on-one threads for the first script; use the second one
 for group chats.
 
 Exports are full transcripts. Write them somewhere private:
