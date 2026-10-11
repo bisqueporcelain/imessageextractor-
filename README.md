@@ -66,14 +66,10 @@ python3 export_message_thread.py "+15551234567" --out alex.txt --them ALEX
 python3 export_messages_since.py --since 2026-01-31
 ```
 
-You get `messages_since_2026-01-31.txt`, every conversation, each line tagged
-with its thread. Add `--chat "+15551234567"` to keep one thread, `--out` to name
+You get `messages_since_2026-01-31.txt`. 
+Add `--chat "+15551234567"` to keep one thread, `--out` to name
 the file.
 
 ## Notes
 
 Text and reaction data only.
-
-```
-python3 export_message_thread.py "+15551234567" --out ~/Documents/private/alex.txt
-```
