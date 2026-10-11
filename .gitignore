@@ -1,0 +1,40 @@
+# Message databases and sidecars
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Exported conversations and any transcript dumps
+*.txt
+*.csv
+*.json
+*.jsonl
+*.md
+*.rtf
+*.rtfd/
+*.pdf
+*.html
+*.vcf
+exports/
+out/
+output/
+data/
+
+# Keep these
+!requirements.txt
+!.gitignore
+
+# Python
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+
+# macOS and editors
+.DS_Store
+._*
+.idea/
+.vscode/
+*.swp

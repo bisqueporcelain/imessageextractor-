@@ -1,0 +1,191 @@
+"""
+Export iMessage history from a cutoff date onwards.
+
+  python3 export_messages_since.py --since 2026-10-01
+  python3 export_messages_since.py --since 2026-10-01 --chat "+1XXXXXXXXXX" --out october.txt
+
+Reuses the timestamp + attributedBody decoding from export_message_thread.py.
+"""
+
+import argparse
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+CHAT_DB_PATH = Path("chat.db")
+APPLE_UNIX_EPOCH_DIFF = 978307200
+
+# optional: map a handle to a display name, e.g. {"+1XXXXXXXXXX": "ALEX"}
+# unmapped handles are written as the raw phone number or email
+HANDLE_LABELS = {}
+USER_LABEL = "ME"
+
+
+def apple_timestamp_to_datetime(rawtime):
+    """converts imessage timestamp to python datetime."""
+    if rawtime is None:
+        return None
+
+    # Takes into acct nanoseconds
+    if rawtime > 10**12:
+        seconds_since_apple_epoch = rawtime / 1_000_000_000
+    else:
+        seconds_since_apple_epoch = rawtime
+
+    return datetime.fromtimestamp(seconds_since_apple_epoch + APPLE_UNIX_EPOCH_DIFF).astimezone()
+
+
+def datetime_to_apple_timestamp(dt: datetime) -> int:
+    """inverse of the above, in nanoseconds, for use in WHERE clauses."""
+    return int((dt.timestamp() - APPLE_UNIX_EPOCH_DIFF) * 1_000_000_000)
+
+
+def decode_attributed_body(blob):
+    """
+    pulls the message text out of the attributedBody blob.
+    newer macos versions leave the text column empty and only store it here.
+    """
+    if not blob:
+        return ""
+
+    parts = blob.split(b"NSString")
+    if len(parts) < 2:
+        return ""
+
+    # skip the bytes between the class name and the length
+    chunk = parts[1][5:]
+    if not chunk:
+        return ""
+
+    # length is 1 byte, or 0x81 + 2 bytes / 0x82 + 4 bytes for long messages
+    if chunk[0] == 0x81:
+        length = int.from_bytes(chunk[1:3], "little")
+        start = 3
+    elif chunk[0] == 0x82:
+        length = int.from_bytes(chunk[1:5], "little")
+        start = 5
+    else:
+        length = chunk[0]
+        start = 1
+
+    return chunk[start:start + length].decode("utf-8", errors="replace")
+
+
+def fetch_messages(chat_db_path: Path, since: datetime, chat_identifier: str | None):
+    """
+    Pull every message at or after `since`, optionally limited to one chat thread.
+    Returns a list of dicts: datetime, is_from_me, sender, chat, text.
+    """
+    conn = sqlite3.connect(f"file:{chat_db_path}?mode=ro", uri=True)
+    cur = conn.cursor()
+
+    sql = """
+        SELECT
+            m.date,
+            m.is_from_me,
+            COALESCE(h.id, 'me') AS handle_id,
+            c.chat_identifier,
+            COALESCE(c.display_name, '') AS display_name,
+            m.text,
+            m.attributedBody
+        FROM message m
+        JOIN chat_message_join cmj ON m.rowid = cmj.message_id
+        JOIN chat c ON cmj.chat_id = c.rowid
+        LEFT JOIN handle h ON m.handle_id = h.rowid
+        WHERE m.date >= ?
+    """
+    params = [datetime_to_apple_timestamp(since)]
+
+    if chat_identifier:
+        sql += " AND c.chat_identifier = ?"
+        params.append(chat_identifier)
+
+    sql += " ORDER BY m.date ASC"
+    cur.execute(sql, params)
+
+    messages = []
+    for raw_date, is_from_me, handle_id, chat_id, display_name, text, attributed_body in cur:
+        if not text:
+            text = decode_attributed_body(attributed_body)
+
+        if is_from_me:
+            sender_label = USER_LABEL
+        else:
+            sender_label = HANDLE_LABELS.get(handle_id, handle_id)
+
+        messages.append(
+            {
+                "datetime": apple_timestamp_to_datetime(raw_date),
+                "is_from_me": bool(is_from_me),
+                "sender": sender_label,
+                "chat": display_name or chat_id,
+                "text": text or "",
+            }
+        )
+
+    conn.close()
+    return messages
+
+
+def format_text(msg: dict, include_chat: bool) -> str:
+    dt = msg["datetime"]
+    if not dt:
+        return ""
+
+    timestamp = dt.strftime("%m-%d-%Y %H:%M:%S")
+    # flatten newlines
+    text = (msg["text"] or "").replace("\n", " ")
+
+    if include_chat:
+        return f"[{msg['chat']}][{msg['sender']}][{timestamp}]: {text}"
+    return f"[{msg['sender']}][{timestamp}]: {text}"
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Export iMessages from a date onwards.")
+    parser.add_argument("--since", required=True, help="cutoff date, YYYY-MM-DD (local time, inclusive)")
+    parser.add_argument("--chat", default=None, help="limit to one chat_identifier (phone/email/group id)")
+    parser.add_argument("--out", default=None, help="output path (default messages_since_<date>.txt)")
+    parser.add_argument("--db", default=str(CHAT_DB_PATH), help="path to chat.db")
+    args = parser.parse_args()
+
+    since = datetime.strptime(args.since, "%Y-%m-%d").astimezone()
+    db_path = Path(args.db)
+    if not db_path.exists():
+        raise FileNotFoundError(f"not found at {db_path}")
+
+    out_path = Path(args.out) if args.out else Path(f"messages_since_{args.since}.txt")
+
+    messages = fetch_messages(db_path, since, args.chat)
+    total = len(messages)
+    print(f"Fetched {total} messages on/after {since:%Y-%m-%d} from {db_path}")
+
+    if total == 0:
+        print("no messages in that range")
+        return
+
+    # only tag the chat when the export spans more than one thread
+    include_chat = args.chat is None
+
+    written = 0
+    print(f"Writing to {out_path} ...")
+
+    with out_path.open("w", encoding="utf-8") as f:
+        for i, msg in enumerate(messages, start=1):
+            line = format_text(msg, include_chat)
+            if not line:
+                continue
+
+            f.write(line + "\n")
+            written += 1
+
+            if i % 500 == 0 or i == total:
+                percent = (i / total) * 100
+                print(f"\rWriting... {i}/{total} messages ({percent:5.1f}%)", end="", flush=True)
+
+    print()
+    print(f"Done. Wrote {written} messages to {out_path}")
+
+
+if __name__ == "__main__":
+    main()
