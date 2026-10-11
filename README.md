@@ -1,6 +1,22 @@
 # iMessage Exporter
 
-Save an iMessage conversation as a text file. Needs Python 3, nothing else.
+Save an iMessage conversation as a text file. You run it in Terminal — no code
+editor, no installing anything.
+
+## Open Terminal in this folder
+
+1. Unzip this folder, wherever you like.
+2. Press Cmd+Space, type `Terminal`, hit Return.
+3. Type `cd ` (with the space), drag the folder onto the Terminal window, hit Return.
+
+Check Python is there:
+
+```
+python3 --version
+```
+
+A version number means you're set. If macOS offers to install developer tools
+instead, click Install, wait, and run it again.
 
 ## Let it read your messages
 
