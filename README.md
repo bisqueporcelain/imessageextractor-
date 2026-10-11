@@ -22,8 +22,12 @@ Apple's developer tools once:
 xcode-select --install
 ```
 
-Click Install in the dialog, agree, and wait — it's about a 1 GB download. Then
-check the version again.
+Click Install in the dialog, agree, and wait a few minutes. Then check the
+version again.
+
+This takes about 2.4 GB, because Python comes bundled in Apple's developer
+tools. Short on space? Install Python on its own from python.org instead — a
+much smaller download, and it works the same here.
 
 ## Let it read your messages
 
