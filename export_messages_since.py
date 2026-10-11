@@ -7,6 +7,8 @@ Export iMessage history from a cutoff date onwards.
 Reuses the timestamp + attributedBody decoding from export_message_thread.py.
 """
 
+from __future__ import annotations
+
 import argparse
 import shutil
 import sqlite3
